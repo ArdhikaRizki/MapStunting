@@ -172,11 +172,76 @@
 
   function initMap() {
     map = L.map('map', { zoomControl: true, attributionControl: true });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
+
+    var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19,
       crossOrigin: 'anonymous'
-    }).addTo(map);
+    });
+
+    var satellite = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: '&copy; Esri, Maxar, Earthstar Geographics',
+      maxZoom: 19,
+      crossOrigin: 'anonymous'
+    });
+
+    var terrain = L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenTopoMap contributors',
+      maxZoom: 17,
+      crossOrigin: 'anonymous'
+    });
+
+    var dark = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; CartoDB',
+      maxZoom: 19,
+      crossOrigin: 'anonymous'
+    });
+
+    var googleSat = L.tileLayer('https://mt{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+      attribution: '&copy; Google',
+      maxZoom: 20,
+      subdomains: '0123',
+      crossOrigin: 'anonymous'
+    });
+
+    var googleHybrid = L.tileLayer('https://mt{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+      attribution: '&copy; Google',
+      maxZoom: 20,
+      subdomains: '0123',
+      crossOrigin: 'anonymous'
+    });
+
+    osm.addTo(map);
+
+    var baseMaps = {
+      'OpenStreetMap': osm,
+      'Satelit (Esri)': satellite,
+      'Satelit (Google)': googleSat,
+      'Hybrid (Google)': googleHybrid,
+      'Terrain': terrain,
+      'Dark Mode': dark
+    };
+
+    L.control.layers(baseMaps, null, { position: 'topright', collapsed: true }).addTo(map);
+
+    map.on('contextmenu', function(e) {
+      var lat = e.latlng.lat.toFixed(6);
+      var lng = e.latlng.lng.toFixed(6);
+      var popupContent =
+        '<div style="text-align:center;min-width:160px">' +
+        '<div style="font-weight:700;font-size:13px;margin-bottom:8px;color:#1f2937">Lokasi</div>' +
+        '<div style="font-size:11px;color:#6b7280;margin-bottom:8px">' + lat + ', ' + lng + '</div>' +
+        '<a href="https://www.google.com/maps/@' + lat + ',' + lng + ',3a,75y,90h,90t/data=!3m6!1e1!3m4!1s!2e0!7i16384!8i8192" ' +
+        'target="_blank" rel="noopener" ' +
+        'style="display:inline-block;background:#4285f4;color:#fff;padding:6px 14px;border-radius:6px;text-decoration:none;font-size:12px;font-weight:600;margin-bottom:6px">' +
+        'Buka Street View</a><br>' +
+        '<a href="https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng + '" ' +
+        'target="_blank" rel="noopener" ' +
+        'style="display:inline-block;background:#34a853;color:#fff;padding:6px 14px;border-radius:6px;text-decoration:none;font-size:12px;font-weight:600">' +
+        'Buka di Google Maps</a>' +
+        '</div>';
+      L.popup().setLatLng(e.latlng).setContent(popupContent).openOn(map);
+    });
   }
 
   function addBoundaryLayers() {
@@ -252,15 +317,19 @@
             '<div class="popup-stat"><span class="popup-stat-value" style="color:#ef4444">' + s + '</span><span class="popup-stat-label">Stunting</span></div>' +
             '<div class="popup-stat"><span class="popup-stat-value" style="color:#111827">' + total + '</span><span class="popup-stat-label">Total</span></div></div>');
 
-          layer.on('mouseover', function(e) { e.target.setStyle({ weight: 3, fillOpacity: 0.85 }); e.target.bringToFront(); });
+          layer.on('mouseover', function(e) { e.target.setStyle({ weight: 3, fillOpacity: 0.85 }); if (e.target.bringToFront) e.target.bringToFront(); });
           layer.on('mouseout', function(e) { rtLayer.resetStyle(e.target); });
           layer.on('click', function(e) { L.DomEvent.stopPropagation(e); fillFormFromClick(dusun, rt); });
         }
       }).addTo(map);
 
       renderRTList(allRTFeatures);
-      if (villageBoundaryLayer) villageBoundaryLayer.bringToFront();
-      if (dusunBoundaryLayer) dusunBoundaryLayer.bringToFront();
+      if (villageBoundaryLayer) {
+        villageBoundaryLayer.eachLayer(function(l) { if (l.bringToFront) l.bringToFront(); });
+      }
+      if (dusunBoundaryLayer) {
+        dusunBoundaryLayer.eachLayer(function(l) { if (l.bringToFront) l.bringToFront(); });
+      }
       updateFeatureCount();
     } catch (e) { log('Error render: ' + e.message); updateFeatureCount(); }
   }
