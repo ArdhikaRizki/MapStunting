@@ -16,13 +16,23 @@
 <body class="bg-gray-100 h-screen overflow-hidden">
   <div id="app" class="flex h-screen">
 
+    <!-- Sidebar Overlay (mobile) -->
+    <div id="sidebarOverlay" class="fixed inset-0 bg-black/40 z-[1100] hidden md:hidden"></div>
+
     <!-- Left Sidebar -->
-    <aside id="sidebar" class="w-80 flex-shrink-0 bg-white shadow-lg flex flex-col overflow-y-auto">
+    <aside id="sidebar" class="sidebar-mobile w-80 flex-shrink-0 bg-white shadow-lg flex flex-col overflow-y-auto z-[1200]">
 
       <!-- Header -->
       <div class="bg-gradient-to-br from-emerald-600 to-emerald-800 text-white p-5">
-        <h1 class="text-lg font-bold leading-tight">Peta Sebaran Stunting &amp; Wasting</h1>
-        <p class="text-emerald-200 text-sm mt-1">Desa Sukorejo, Kecamatan Sukorejo</p>
+        <div class="flex items-center justify-between">
+          <div>
+            <h1 class="text-lg font-bold leading-tight">Peta Sebaran Stunting &amp; Wasting</h1>
+            <p class="text-emerald-200 text-sm mt-1">Desa Sukorejo, Kecamatan Sukorejo</p>
+          </div>
+          <button id="btnCloseSidebar" class="md:hidden text-white hover:text-emerald-200 p-1 -mr-1">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
       </div>
 
       <!-- Input Data Kasus -->
@@ -112,9 +122,22 @@
     <div id="mapArea" class="flex-1 flex flex-col relative">
 
       <!-- Map Title Bar -->
-      <div id="mapTitleBar" class="bg-white shadow-sm px-4 py-2 flex items-center justify-between z-[1000]">
-        <h2 class="text-sm font-bold text-gray-800">Peta Kerentanan Stunting &amp; Wasting</h2>
-        <span id="featureCount" class="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full font-medium">Memuat...</span>
+      <div id="mapTitleBar" class="bg-white shadow-sm px-3 py-2 md:px-4 flex items-center justify-between z-[1000]">
+        <div class="flex items-center gap-2">
+          <button id="btnOpenSidebar" class="md:hidden text-gray-600 hover:text-gray-800 p-1 -ml-1">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <h2 class="text-xs md:text-sm font-bold text-gray-800 truncate">Peta Kerentanan Stunting &amp; Wasting</h2>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="featureCount" class="text-[10px] md:text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full font-medium whitespace-nowrap">Memuat...</span>
+          <button id="btnToggleRT" class="md:hidden text-gray-500 hover:text-gray-700 p-1" title="Daftar RT">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          </button>
+          <button id="btnToggleLegend" class="md:hidden text-gray-500 hover:text-gray-700 p-1" title="Legenda">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          </button>
+        </div>
       </div>
 
       <!-- Map + RT List Container -->
@@ -123,19 +146,29 @@
         <div id="map" class="flex-1"></div>
 
         <!-- RT List Panel -->
-        <div id="rtPanel" class="w-64 bg-white border-l border-gray-200 overflow-y-auto flex-shrink-0">
-          <div class="p-3 border-b border-gray-200 bg-gray-50">
-            <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wide">Daftar RT</h3>
-            <p class="text-[10px] text-gray-500 mt-0.5">Klik untuk melihat detail</p>
+        <div id="rtPanel" class="rt-panel-mobile w-64 bg-white border-l border-gray-200 overflow-y-auto flex-shrink-0">
+          <div class="p-3 border-b border-gray-200 bg-gray-50 flex items-center justify-between">
+            <div>
+              <h3 class="text-xs font-bold text-gray-700 uppercase tracking-wide">Daftar RT</h3>
+              <p class="text-[10px] text-gray-500 mt-0.5">Klik untuk melihat detail</p>
+            </div>
+            <button id="btnCloseRT" class="md:hidden text-gray-400 hover:text-gray-600 p-1">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+            </button>
           </div>
           <div id="rtListContainer" class="p-2"></div>
         </div>
       </div>
 
       <!-- Legend -->
-      <div id="legend" class="absolute bottom-4 right-[270px] bg-white rounded-lg shadow-lg p-3 z-[1000] text-xs">
-        <h3 class="font-bold text-gray-700 mb-2">Legenda</h3>
-        <div class="space-y-1.5">
+      <div id="legend" class="legend-mobile absolute bottom-4 right-[270px] md:right-[270px] bg-white rounded-lg shadow-lg p-3 z-[1000] text-xs">
+        <div class="flex items-center justify-between mb-1 md:mb-0">
+          <h3 class="font-bold text-gray-700 md:mb-2">Legenda</h3>
+          <button id="btnCloseLegend" class="md:hidden text-gray-400 hover:text-gray-600 p-0.5">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+          </button>
+        </div>
+        <div id="legendContent" class="space-y-1.5 legend-content-mobile">
           <div class="flex items-center gap-2">
             <span class="w-4 h-4 rounded-sm inline-block" style="background:#22c55e"></span>
             <span>0 kasus</span>

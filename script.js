@@ -308,7 +308,8 @@
             '<span style="color:' + caseColor + ';font-weight:600">' + getColorLabel(total) + '</span>';
           if (data) tip += '<br><span style="font-size:11px">W:' + w + ' S:' + s + ' Total:' + total + '</span>';
           tip += '</div>';
-          layer.bindTooltip(tip, { sticky: true, className: 'rt-tooltip', opacity: 0.95 });
+          var isMobile = window.innerWidth < 768;
+          layer.bindTooltip(tip, { sticky: !isMobile, className: 'rt-tooltip', opacity: 0.95 });
 
           layer.bindPopup('<div class="popup-title">' + rt + '</div>' +
             '<div class="popup-dusun">Dusun ' + dusun + '</div>' +
@@ -1043,6 +1044,91 @@
       var panel = document.getElementById('debugPanel'), arrow = document.getElementById('debugArrow');
       if (panel.classList.contains('hidden')) { panel.classList.remove('hidden'); arrow.style.transform = 'rotate(180deg)'; }
       else { panel.classList.add('hidden'); arrow.style.transform = 'rotate(0deg)'; }
+    });
+
+    // Mobile panel toggles
+    var sidebar = document.getElementById('sidebar');
+    var overlay = document.getElementById('sidebarOverlay');
+    var rtPanel = document.getElementById('rtPanel');
+    var legend = document.getElementById('legend');
+    var legendContent = document.getElementById('legendContent');
+
+    function openSidebar() {
+      sidebar.classList.add('open');
+      overlay.classList.remove('hidden');
+    }
+    function closeSidebar() {
+      sidebar.classList.remove('open');
+      overlay.classList.add('hidden');
+    }
+    function openRT() {
+      rtPanel.classList.add('open');
+      setTimeout(function() { map.invalidateSize(); }, 350);
+    }
+    function closeRT() {
+      rtPanel.classList.remove('open');
+      setTimeout(function() { map.invalidateSize(); }, 350);
+    }
+    function toggleRT() {
+      if (rtPanel.classList.contains('open')) closeRT(); else openRT();
+    }
+    function toggleLegend() {
+      if (legendContent) legendContent.classList.toggle('legend-content-mobile');
+      legend.classList.toggle('open');
+    }
+
+    document.getElementById('btnOpenSidebar').addEventListener('click', openSidebar);
+    document.getElementById('btnCloseSidebar').addEventListener('click', closeSidebar);
+    overlay.addEventListener('click', closeSidebar);
+    document.getElementById('btnToggleRT').addEventListener('click', toggleRT);
+    document.getElementById('btnCloseRT').addEventListener('click', closeRT);
+    document.getElementById('btnToggleLegend').addEventListener('click', toggleLegend);
+    document.getElementById('btnCloseLegend').addEventListener('click', function() {
+      if (legendContent) legendContent.classList.add('legend-content-mobile');
+      legend.classList.remove('open');
+    });
+
+    // Close panels on map click (mobile)
+    map.on('click', function() {
+      if (window.innerWidth < 768) {
+        closeSidebar();
+        closeRT();
+      }
+    });
+
+    // Long-press for Street View on mobile
+    var longPressTimer = null;
+    var longPressFired = false;
+    map.on('touchstart', function(e) {
+      if (e.originalEvent.touches.length !== 1) return;
+      longPressFired = false;
+      var touch = e.originalEvent.touches[0];
+      var latlng = map.containerPointToLatLng(L.point(touch.clientX - map._container.getBoundingClientRect().left, touch.clientY - map._container.getBoundingClientRect().top));
+      longPressTimer = setTimeout(function() {
+        longPressFired = true;
+        var lat = latlng.lat.toFixed(6);
+        var lng = latlng.lng.toFixed(6);
+        var popupContent =
+          '<div style="text-align:center;min-width:160px">' +
+          '<div style="font-weight:700;font-size:13px;margin-bottom:8px;color:#1f2937">Lokasi</div>' +
+          '<div style="font-size:11px;color:#6b7280;margin-bottom:8px">' + lat + ', ' + lng + '</div>' +
+          '<a href="https://www.google.com/maps/@' + lat + ',' + lng + ',3a,75y,90h,90t/data=!3m6!1e1!3m4!1s!2e0!7i16384!8i8192" ' +
+          'target="_blank" rel="noopener" ' +
+          'style="display:inline-block;background:#4285f4;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600;margin-bottom:8px">' +
+          'Buka Street View</a><br>' +
+          '<a href="https://www.google.com/maps/search/?api=1&query=' + lat + ',' + lng + '" ' +
+          'target="_blank" rel="noopener" ' +
+          'style="display:inline-block;background:#34a853;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-size:14px;font-weight:600">' +
+          'Buka di Google Maps</a>' +
+          '</div>';
+        L.popup().setLatLng(latlng).setContent(popupContent).openOn(map);
+      }, 600);
+    });
+    map.on('touchend', function() {
+      clearTimeout(longPressTimer);
+    });
+    map.on('touchmove', function() {
+      clearTimeout(longPressTimer);
     });
   }
 
