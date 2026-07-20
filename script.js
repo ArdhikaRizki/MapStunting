@@ -20,15 +20,6 @@
 
   var map, rtLayer, villageBoundaryLayer, dusunBoundaryLayer;
   var savedData = {};
-  var debugLines = [];
-
-  function log(msg) {
-    var ts = new Date().toLocaleTimeString('id-ID');
-    debugLines.push('[' + ts + '] ' + msg);
-    if (debugLines.length > 200) debugLines.shift();
-    var el = document.getElementById('debugLog');
-    if (el) el.textContent = debugLines.join('\n');
-  }
 
   function getColor(total) {
     if (total === null || total === undefined) return COLOR_NODATA;
@@ -254,7 +245,7 @@
         }).addTo(map);
         map.fitBounds(villageBoundaryLayer.getBounds(), { padding: [20, 20] });
       }
-    } catch (e) { log('Error village: ' + e.message); }
+    } catch (e) {}
 
     try {
       dusunBoundaryLayer = L.layerGroup();
@@ -264,7 +255,7 @@
         if (raw) L.geoJSON(convertGeoJSON(raw), { style: { color: '#7c3aed', weight: 2, dashArray: '6 4', fill: false, interactive: false } }).addTo(dusunBoundaryLayer);
       }
       dusunBoundaryLayer.addTo(map);
-    } catch (e) { log('Error dusun: ' + e.message); }
+    } catch (e) {}
   }
 
   function renderRTLayer() {
@@ -332,7 +323,7 @@
         dusunBoundaryLayer.eachLayer(function(l) { if (l.bringToFront) l.bringToFront(); });
       }
       updateFeatureCount();
-    } catch (e) { log('Error render: ' + e.message); updateFeatureCount(); }
+    } catch (e) { updateFeatureCount(); }
   }
 
   function renderRTList(features) {
@@ -418,11 +409,10 @@
       var w = parseInt(document.getElementById('inputWasting').value) || 0, s = parseInt(document.getElementById('inputStunting').value) || 0;
       savedData[getDataKey(cfg.dusun, rt)] = { wasting: w, stunting: s };
       saveToStorage();
-      log('Saved: ' + cfg.dusun + '-' + rt + ' W:' + w + ' S:' + s);
       renderRTLayer();
       renderSummary();
       setTimeout(function() { var layer = findRTLayer(cfg.dusun, rt); if (layer) layer.openPopup(); }, 100);
-    } catch (e) { log('Error save: ' + e.message); }
+    } catch (e) {}
   }
 
   function findRTLayer(dusun, rt) {
@@ -819,7 +809,6 @@
       testCtx.drawImage(tiles[0], 0, 0, 1, 1);
       testCanvas.toDataURL();
     } catch (e) {
-      log('Tiles CORS blocked, using solid background');
       callback(false);
       return;
     }
@@ -909,7 +898,7 @@
   function exportPNG() {
     try {
       var bounds = getVillageBounds();
-      if (!bounds) { log('No village bounds'); return; }
+      if (!bounds) { return; }
 
       var btn = document.getElementById('btnPNG');
       if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
@@ -936,19 +925,18 @@
           link.download = 'peta-stunting-wasting-sukorejo.png';
           link.href = canvas.toDataURL('image/png');
           link.click();
-          log('PNG exported' + (hasTiles ? ' with basemap' : ' without basemap'));
 
           restore();
           if (btn) { btn.disabled = false; btn.textContent = 'Download PNG'; }
         });
       });
-    } catch (e) { log('Error exportPNG: ' + e.message); }
+    } catch (e) {}
   }
 
   function exportPDF() {
     try {
       var bounds = getVillageBounds();
-      if (!bounds) { log('No village bounds'); return; }
+      if (!bounds) { return; }
 
       var btn = document.getElementById('btnPDF');
       if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
@@ -1013,13 +1001,12 @@
         pdf.setTextColor(150);
         pdf.text('Dicetak: ' + new Date().toLocaleString('id-ID'), 14, pageH - 5);
         pdf.save('peta-stunting-wasting-sukorejo.pdf');
-        log('PDF exported' + (hasTiles ? ' with basemap' : ' without basemap'));
 
         restore();
         if (btn) { btn.disabled = false; btn.textContent = 'Download PDF'; }
       });
       });
-    } catch (e) { log('Error exportPDF: ' + e.message); }
+    } catch (e) {}
   }
 
   function bindEvents() {
@@ -1040,11 +1027,6 @@
     document.getElementById('btnPNG').addEventListener('click', exportPNG);
     document.getElementById('btnPDF').addEventListener('click', exportPDF);
     document.getElementById('btnClearAll').addEventListener('click', clearAllData);
-    document.getElementById('btnDebug').addEventListener('click', function() {
-      var panel = document.getElementById('debugPanel'), arrow = document.getElementById('debugArrow');
-      if (panel.classList.contains('hidden')) { panel.classList.remove('hidden'); arrow.style.transform = 'rotate(180deg)'; }
-      else { panel.classList.add('hidden'); arrow.style.transform = 'rotate(0deg)'; }
-    });
 
     // Mobile panel toggles
     var sidebar = document.getElementById('sidebar');
@@ -1141,7 +1123,6 @@
     renderRTLayer();
     renderSummary();
     bindEvents();
-    log('App initialized');
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

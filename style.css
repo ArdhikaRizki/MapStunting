@@ -167,15 +167,6 @@ body {
   background: #9ca3af;
 }
 
-#debugPanel::-webkit-scrollbar {
-  width: 4px;
-}
-
-#debugPanel::-webkit-scrollbar-thumb {
-  background: #d1d5db;
-  border-radius: 2px;
-}
-
 #summaryContainer::-webkit-scrollbar {
   height: 4px;
 }
