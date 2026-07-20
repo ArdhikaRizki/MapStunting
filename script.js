@@ -384,8 +384,11 @@
     return getBoundsFromFeatures(converted.features);
   }
 
-  function drawExportPolygon(ctx, ring, bounds, canvasW, canvasH, padding, fillColor, strokeColor, weight, opacity) {
-    if (!ring || ring.length < 3) return;
+  // Single source of truth for geo -> canvas conversion. Every export element
+  // (polygons, labels, legend, AND the basemap tiles) must go through this
+  // exact same function with the exact same bounds, otherwise elements drift
+  // apart from each other on the exported image.
+  function projectToCanvas(lat, lng, bounds, canvasW, canvasH, padding) {
     var latRange = bounds.maxLat - bounds.minLat;
     var lngRange = bounds.maxLng - bounds.minLng;
     var drawW = canvasW - padding * 2;
@@ -393,12 +396,18 @@
     var scale = Math.min(drawW / lngRange, drawH / latRange);
     var offsetX = padding + (drawW - lngRange * scale) / 2;
     var offsetY = padding + (drawH - latRange * scale) / 2;
+    return {
+      x: offsetX + (lng - bounds.minLng) * scale,
+      y: offsetY + (bounds.maxLat - lat) * scale
+    };
+  }
 
+  function drawExportPolygon(ctx, ring, bounds, canvasW, canvasH, padding, fillColor, strokeColor, weight, opacity) {
+    if (!ring || ring.length < 3) return;
     ctx.beginPath();
     for (var i = 0; i < ring.length; i++) {
-      var x = offsetX + (ring[i][0] - bounds.minLng) * scale;
-      var y = offsetY + (bounds.maxLat - ring[i][1]) * scale;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      var p = projectToCanvas(ring[i][1], ring[i][0], bounds, canvasW, canvasH, padding);
+      if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
     }
     ctx.closePath();
     if (fillColor) { ctx.fillStyle = fillColor; ctx.globalAlpha = opacity; ctx.fill(); ctx.globalAlpha = 1; }
@@ -414,77 +423,330 @@
     }
   }
 
-  function drawExportLabel(ctx, ring, label, bounds, canvasW, canvasH, padding) {
-    if (!ring || ring.length < 3) return;
-    var latRange = bounds.maxLat - bounds.minLat;
-    var lngRange = bounds.maxLng - bounds.minLng;
-    var drawW = canvasW - padding * 2;
-    var drawH = canvasH - padding * 2;
-    var scale = Math.min(drawW / lngRange, drawH / latRange);
-    var offsetX = padding + (drawW - lngRange * scale) / 2;
-    var offsetY = padding + (drawH - latRange * scale) / 2;
+  var DUSUN_ABBR = { 'Bogelan': 'Bg', 'Depok': 'Dp', 'Kebondalem': 'Kd', 'Kemiri': 'Km' };
 
-    var cx = 0, cy = 0;
-    for (var i = 0; i < ring.length; i++) { cx += ring[i][0]; cy += ring[i][1]; }
-    cx /= ring.length; cy /= ring.length;
-
-    var x = offsetX + (cx - bounds.minLng) * scale;
-    var y = offsetY + (bounds.maxLat - cy) * scale;
-
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font = 'bold 9px Segoe UI, system-ui, sans-serif';
-    ctx.fillStyle = '#1f2937';
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
-    ctx.strokeText(label, x, y);
-    ctx.fillText(label, x, y);
+  function rectsOverlap(a, b, gap) {
+    gap = gap || 0;
+    return !(a.x + a.w + gap < b.x || b.x + b.w + gap < a.x || a.y + a.h + gap < b.y || b.y + b.h + gap < a.y);
   }
 
-  function drawExportLegend(ctx, canvasW, canvasH) {
-    var items = [
+  // Computes a readable, non-overlapping position for every RT label as a
+  // comic-style callout: the label box sits OFFSET away from the RT
+  // (never directly on top of it), fanned outward from its Dusun cluster's
+  // center so labels in a tight group spread apart, then nudged further
+  // if it still collides with another label. Each one points back to its
+  // RT with an arrow, like a speech-bubble tail.
+  function layoutExportLabels(ctx, features, bounds, canvasW, canvasH, padding) {
+    ctx.font = 'bold 8px Segoe UI, system-ui, sans-serif';
+
+    var items = [];
+    var groupSum = {}, groupCount = {};
+    for (var i = 0; i < features.length; i++) {
+      var f = features[i];
+      var ring = f.geometry.type === 'MultiPolygon' ? f.geometry.coordinates[0][0] : f.geometry.coordinates[0];
+      if (!ring || ring.length < 3) continue;
+      var cx = 0, cy = 0;
+      for (var r = 0; r < ring.length; r++) { cx += ring[r][0]; cy += ring[r][1]; }
+      cx /= ring.length; cy /= ring.length;
+      var anchor = projectToCanvas(cy, cx, bounds, canvasW, canvasH, padding);
+
+      var dusun = f.properties.Dusun;
+      var rtNum = (f.properties.RT || '').replace(/\D/g, '');
+      var text = (DUSUN_ABBR[dusun] || dusun.substring(0, 2)) + rtNum;
+
+      var data = getCaseData(dusun, f.properties.RT);
+      var dataText = null;
+      if (data) {
+        var wv = parseInt(data.wasting) || 0, sv = parseInt(data.stunting) || 0;
+        dataText = 'W' + wv + ' S' + sv;
+      }
+
+      ctx.font = 'bold 8px Segoe UI, system-ui, sans-serif';
+      var textW = ctx.measureText(text).width;
+      var dataW = 0;
+      if (dataText) { ctx.font = '7px Segoe UI, system-ui, sans-serif'; dataW = ctx.measureText(dataText).width; }
+      var w = Math.max(textW, dataW) + 8;
+      var h = dataText ? 22 : 13;
+
+      if (!groupSum[dusun]) { groupSum[dusun] = { x: 0, y: 0 }; groupCount[dusun] = 0; }
+      groupSum[dusun].x += anchor.x; groupSum[dusun].y += anchor.y; groupCount[dusun]++;
+
+      items.push({ anchor: anchor, text: text, dataText: dataText, w: w, h: h, dusun: dusun });
+    }
+
+    var groupCenter = {};
+    for (var d in groupSum) groupCenter[d] = { x: groupSum[d].x / groupCount[d], y: groupSum[d].y / groupCount[d] };
+
+    // Direction each label fans out: away from its Dusun cluster's center.
+    var dusunIndex = {};
+    var baseDist = 24;
+    for (var k = 0; k < items.length; k++) {
+      var it = items[k];
+      var gc = groupCenter[it.dusun];
+      var dx = it.anchor.x - gc.x, dy = it.anchor.y - gc.y;
+      var mag = Math.sqrt(dx * dx + dy * dy);
+      if (mag < 1) {
+        // Anchor sits exactly at its cluster center (e.g. lone RT) — spread
+        // evenly by index so multiple such labels don't stack.
+        var idx = dusunIndex[it.dusun] || 0;
+        dusunIndex[it.dusun] = idx + 1;
+        var ang = idx * 137.5 * Math.PI / 180;
+        dx = Math.cos(ang); dy = Math.sin(ang); mag = 1;
+      }
+      it.dir = { x: dx / mag, y: dy / mag };
+    }
+
+    // Try the preferred fan-out spot first, then spiral outward from there
+    // (never back toward the RT) until a collision-free spot is found.
+    var placed = [];
+    var ring1 = [[0, 0]];
+    var step = 6;
+    for (var radius = step; radius <= 70; radius += step) {
+      for (var ang2 = 0; ang2 < 360; ang2 += 30) {
+        var rad = ang2 * Math.PI / 180;
+        ring1.push([Math.cos(rad) * radius, Math.sin(rad) * radius]);
+      }
+    }
+
+    for (var m = 0; m < items.length; m++) {
+      var itm = items[m];
+      var baseX = itm.anchor.x + itm.dir.x * baseDist;
+      var baseY = itm.anchor.y + itm.dir.y * baseDist;
+      var chosen = null;
+      for (var o = 0; o < ring1.length; o++) {
+        var cx2 = baseX + ring1[o][0], cy2 = baseY + ring1[o][1];
+        var test = { x: cx2 - itm.w / 2, y: cy2 - itm.h / 2, w: itm.w, h: itm.h };
+        var collides = false;
+        for (var p = 0; p < placed.length; p++) {
+          if (rectsOverlap(test, placed[p].box, 3)) { collides = true; break; }
+        }
+        if (!collides) { chosen = test; break; }
+      }
+      if (!chosen) chosen = { x: baseX - itm.w / 2, y: baseY - itm.h / 2, w: itm.w, h: itm.h };
+      itm.box = chosen;
+      placed.push(itm);
+    }
+
+    return placed;
+  }
+
+  function drawArrowLine(ctx, from, to) {
+    var angle = Math.atan2(to.y - from.y, to.x - from.x);
+    var headLen = 5, headAngle = 0.45;
+
+    ctx.strokeStyle = '#374151';
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(from.x, from.y);
+    ctx.lineTo(to.x, to.y);
+    ctx.stroke();
+
+    ctx.fillStyle = '#374151';
+    ctx.beginPath();
+    ctx.moveTo(to.x, to.y);
+    ctx.lineTo(to.x - headLen * Math.cos(angle - headAngle), to.y - headLen * Math.sin(angle - headAngle));
+    ctx.lineTo(to.x - headLen * Math.cos(angle + headAngle), to.y - headLen * Math.sin(angle + headAngle));
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Returns the point on a rect's border closest to an external point —
+  // used so the arrow starts at the callout's edge, not its center.
+  function nearestBoxEdgePoint(box, toward) {
+    var cx = box.x + box.w / 2, cy = box.y + box.h / 2;
+    var dx = toward.x - cx, dy = toward.y - cy;
+    if (dx === 0 && dy === 0) return { x: cx, y: cy };
+    var halfW = box.w / 2, halfH = box.h / 2;
+    var scale = Math.min(Math.abs(halfW / (dx || 1e-6)), Math.abs(halfH / (dy || 1e-6)));
+    return { x: cx + dx * scale, y: cy + dy * scale };
+  }
+
+  function drawExportLabels(ctx, labels) {
+    // Comic-style arrows first, so the callout pill draws cleanly on top.
+    for (var i = 0; i < labels.length; i++) {
+      var l = labels[i];
+      var edgeStart = nearestBoxEdgePoint(l.box, l.anchor);
+      drawArrowLine(ctx, edgeStart, l.anchor);
+    }
+
+    for (var j = 0; j < labels.length; j++) {
+      var lb = labels[j];
+      var radius = 4;
+      ctx.beginPath();
+      ctx.moveTo(lb.box.x + radius, lb.box.y);
+      ctx.arcTo(lb.box.x + lb.box.w, lb.box.y, lb.box.x + lb.box.w, lb.box.y + lb.box.h, radius);
+      ctx.arcTo(lb.box.x + lb.box.w, lb.box.y + lb.box.h, lb.box.x, lb.box.y + lb.box.h, radius);
+      ctx.arcTo(lb.box.x, lb.box.y + lb.box.h, lb.box.x, lb.box.y, radius);
+      ctx.arcTo(lb.box.x, lb.box.y, lb.box.x + lb.box.w, lb.box.y, radius);
+      ctx.closePath();
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#374151';
+      ctx.lineWidth = 1;
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#1f2937';
+      if (lb.dataText) {
+        ctx.font = 'bold 8px Segoe UI, system-ui, sans-serif';
+        ctx.fillText(lb.text, lb.box.x + lb.box.w / 2, lb.box.y + 8);
+        ctx.font = '7px Segoe UI, system-ui, sans-serif';
+        ctx.fillStyle = '#4b5563';
+        ctx.fillText(lb.dataText, lb.box.x + lb.box.w / 2, lb.box.y + 17);
+      } else {
+        ctx.font = 'bold 8px Segoe UI, system-ui, sans-serif';
+        ctx.fillText(lb.text, lb.box.x + lb.box.w / 2, lb.box.y + lb.box.h / 2 + 0.5);
+      }
+    }
+  }
+
+  // Draws the legend inside its OWN panel area (panelX..panelX+panelW), never
+  // overlapping the map drawing area, so the map stays fully visible.
+  function drawExportLegend(ctx, panelX, panelY, panelW, panelH) {
+    var caseItems = [
       { color: '#22c55e', label: '0 kasus' },
       { color: '#eab308', label: '1-2 kasus' },
       { color: '#f97316', label: '3-4 kasus' },
       { color: '#dc2626', label: '5+ kasus' },
       { color: '#d1d5db', label: 'Belum ada data' }
     ];
-    var x = canvasW - 130, y = canvasH - 130;
+    var lineItems = [
+      { color: '#1e40af', label: 'Batas Desa' },
+      { color: '#7c3aed', label: 'Batas Dusun' }
+    ];
+
+    // Panel background
     ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(0,0,0,0.15)';
-    ctx.shadowBlur = 8;
-    ctx.fillRect(x, y, 120, items.length * 18 + 24);
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#374151';
-    ctx.font = 'bold 10px Segoe UI, system-ui, sans-serif';
+    ctx.fillRect(panelX, panelY, panelW, panelH);
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(panelX, panelY);
+    ctx.lineTo(panelX, panelY + panelH);
+    ctx.stroke();
+
+    var x = panelX + 14;
+
+    ctx.fillStyle = '#1f2937';
+    ctx.font = 'bold 12px Segoe UI, system-ui, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText('Legenda', x + 8, y + 14);
-    for (var i = 0; i < items.length; i++) {
-      var iy = y + 22 + i * 18;
-      ctx.fillStyle = items[i].color;
-      ctx.fillRect(x + 8, iy, 12, 12);
-      ctx.fillStyle = '#4b5563';
-      ctx.font = '9px Segoe UI, system-ui, sans-serif';
-      ctx.fillText(items[i].label, x + 26, iy + 6);
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText('Legenda', x, panelY + 24);
+
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.beginPath();
+    ctx.moveTo(x, panelY + 32);
+    ctx.lineTo(panelX + panelW - 14, panelY + 32);
+    ctx.stroke();
+
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '9px Segoe UI, system-ui, sans-serif';
+    ctx.fillText('Jumlah Kasus', x, panelY + 48);
+
+    var cursorY = panelY + 66;
+    for (var i = 0; i < caseItems.length; i++) {
+      ctx.fillStyle = caseItems[i].color;
+      ctx.fillRect(x, cursorY - 10, 14, 14);
+      ctx.strokeStyle = 'rgba(0,0,0,0.15)';
+      ctx.strokeRect(x, cursorY - 10, 14, 14);
+      ctx.fillStyle = '#374151';
+      ctx.font = '10px Segoe UI, system-ui, sans-serif';
+      ctx.fillText(caseItems[i].label, x + 20, cursorY + 1);
+      cursorY += 22;
     }
+
+    cursorY += 8;
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '9px Segoe UI, system-ui, sans-serif';
+    ctx.fillText('Garis Batas', x, cursorY);
+    cursorY += 18;
+
+    for (var j = 0; j < lineItems.length; j++) {
+      ctx.strokeStyle = lineItems[j].color;
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath();
+      ctx.moveTo(x, cursorY - 4);
+      ctx.lineTo(x + 16, cursorY - 4);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#374151';
+      ctx.font = '10px Segoe UI, system-ui, sans-serif';
+      ctx.fillText(lineItems[j].label, x + 24, cursorY);
+      cursorY += 20;
+    }
+
+    cursorY += 8;
+    ctx.strokeStyle = '#e5e7eb';
+    ctx.beginPath();
+    ctx.moveTo(x, cursorY - 8);
+    ctx.lineTo(panelX + panelW - 14, cursorY - 8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#6b7280';
+    ctx.font = '9px Segoe UI, system-ui, sans-serif';
+    ctx.fillText('Kode Label RT (Dusun+No.)', x, cursorY + 4);
+    cursorY += 20;
+
+    var dusunKeys = Object.keys(DUSUN_ABBR);
+    for (var d = 0; d < dusunKeys.length; d++) {
+      ctx.fillStyle = '#374151';
+      ctx.font = 'bold 9px Segoe UI, system-ui, sans-serif';
+      ctx.fillText(DUSUN_ABBR[dusunKeys[d]], x, cursorY);
+      ctx.font = '9px Segoe UI, system-ui, sans-serif';
+      ctx.fillStyle = '#6b7280';
+      ctx.fillText('= ' + dusunKeys[d], x + 20, cursorY);
+      cursorY += 15;
+    }
+    ctx.font = '8px Segoe UI, system-ui, sans-serif';
+    ctx.fillStyle = '#9ca3af';
+    var afterY = wrapText(ctx, 'Contoh: "Bg3" = Bogelan RT 3', x, cursorY + 4, panelW - 28, 10);
+    afterY += 14;
+    wrapText(ctx, 'Angka di bawahnya: W = jumlah Wasting, S = jumlah Stunting', x, afterY, panelW - 28, 10);
   }
 
-  function tryDrawTiles(ctx, canvasW, canvasH, callback) {
+  function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
+    var words = text.split(' ');
+    var line = '';
+    for (var i = 0; i < words.length; i++) {
+      var testLine = line + words[i] + ' ';
+      if (ctx.measureText(testLine).width > maxWidth && line !== '') {
+        ctx.fillText(line, x, y);
+        line = words[i] + ' ';
+        y += lineHeight;
+      } else {
+        line = testLine;
+      }
+    }
+    ctx.fillText(line, x, y);
+    return y;
+  }
+
+  // IMPORTANT: this is geo-referenced. Each tile's on-screen rectangle is
+  // converted to real lat/lng via the Leaflet map itself (map.containerPointToLatLng),
+  // then projected onto the canvas with the exact same projectToCanvas()
+  // function used for the boundary polygons. That guarantees the basemap
+  // lines up with the RT/Dusun/Desa boundaries no matter what zoom/pan
+  // position the interactive map was left at (this was the cause of the
+  // boundaries "shifting" on export: the old code just stretched whatever
+  // was currently visible on screen to fill the canvas, ignoring real
+  // coordinates and ignoring the padding/letterboxing used for the polygons).
+  function tryDrawTiles(ctx, bounds, canvasW, canvasH, padding, callback) {
     var mapEl = document.getElementById('map');
     var tiles = mapEl.querySelectorAll('.leaflet-tile-pane img.leaflet-tile');
     var totalTiles = tiles.length;
     var loaded = 0;
 
-    if (totalTiles === 0) { callback(false); return; }
+    if (totalTiles === 0 || !map) { callback(false); return; }
 
     var testCanvas = document.createElement('canvas');
     testCanvas.width = 1;
     testCanvas.height = 1;
     var testCtx = testCanvas.getContext('2d');
 
-    var firstTile = tiles[0];
     try {
-      testCtx.drawImage(firstTile, 0, 0, 1, 1);
+      testCtx.drawImage(tiles[0], 0, 0, 1, 1);
       testCanvas.toDataURL();
     } catch (e) {
       log('Tiles CORS blocked, using solid background');
@@ -492,38 +754,59 @@
       return;
     }
 
-    var mapW = mapEl.offsetWidth;
-    var mapH = mapEl.offsetHeight;
-    var scaleX = canvasW / mapW;
-    var scaleY = canvasH / mapH;
+    var mapRect = mapEl.getBoundingClientRect();
 
     function onTileDone() {
       loaded++;
       if (loaded >= totalTiles) callback(true);
     }
 
+    function placeTile(img, tileEl) {
+      try {
+        var r = tileEl.getBoundingClientRect();
+        var topLeft = map.containerPointToLatLng(L.point(r.left - mapRect.left, r.top - mapRect.top));
+        var bottomRight = map.containerPointToLatLng(L.point(r.right - mapRect.left, r.bottom - mapRect.top));
+        var p1 = projectToCanvas(topLeft.lat, topLeft.lng, bounds, canvasW, canvasH, padding);
+        var p2 = projectToCanvas(bottomRight.lat, bottomRight.lng, bounds, canvasW, canvasH, padding);
+        ctx.drawImage(img, p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
+      } catch (e) {}
+      onTileDone();
+    }
+
     for (var i = 0; i < tiles.length; i++) {
       (function(tile) {
-        var left = parseFloat(tile.style.left) || 0;
-        var top = parseFloat(tile.style.top) || 0;
-        var tileW = tile.naturalWidth || 256;
-        var tileH = tile.naturalHeight || 256;
-
         if (tile.complete && tile.naturalWidth > 0) {
-          try { ctx.drawImage(tile, left * scaleX, top * scaleY, tileW * scaleX, tileH * scaleY); } catch (e) {}
-          onTileDone();
+          placeTile(tile, tile);
         } else {
           var img = new Image();
           img.crossOrigin = 'anonymous';
-          img.onload = function() {
-            try { ctx.drawImage(img, left * scaleX, top * scaleY, tileW * scaleX, tileH * scaleY); } catch (e) {}
-            onTileDone();
-          };
+          img.onload = function() { placeTile(img, tile); };
           img.onerror = function() { onTileDone(); };
           img.src = tile.src;
         }
       })(tiles[i]);
     }
+  }
+
+  // Forces the interactive map to the full village extent (same view used
+  // on first load) before capturing, so all tiles needed to cover the
+  // exported area are actually loaded, then restores whatever view the
+  // user had before exporting.
+  function prepareMapForExport(callback) {
+    try {
+      if (!map || !villageBoundaryLayer) { callback(); return function() {}; }
+      var savedCenter = map.getCenter();
+      var savedZoom = map.getZoom();
+      var restore = function() {
+        try { map.setView(savedCenter, savedZoom, { animate: false }); } catch (e) {}
+      };
+      var done = false;
+      var finish = function() { if (done) return; done = true; setTimeout(callback, 350); };
+      map.once('moveend', finish);
+      map.fitBounds(villageBoundaryLayer.getBounds(), { padding: [20, 20], animate: false });
+      setTimeout(finish, 600); // fallback in case moveend doesn't fire (view unchanged)
+      return restore;
+    } catch (e) { callback(); return function() {}; }
   }
 
   function drawExportContent(ctx, bounds, canvasW, canvasH, padding) {
@@ -549,12 +832,8 @@
       });
     }
 
-    for (var j = 0; j < features.length; j++) {
-      var ring = features[j].geometry.coordinates[0];
-      drawExportLabel(ctx, ring, features[j].properties.RT, bounds, canvasW, canvasH, padding);
-    }
-
-    drawExportLegend(ctx, canvasW, canvasH);
+    var labels = layoutExportLabels(ctx, features, bounds, canvasW, canvasH, padding);
+    drawExportLabels(ctx, labels);
   }
 
   function exportPNG() {
@@ -562,26 +841,36 @@
       var bounds = getVillageBounds();
       if (!bounds) { log('No village bounds'); return; }
 
-      var canvasW = 800, canvasH = 600, padding = 40;
-      var canvas = document.createElement('canvas');
-      canvas.width = canvasW * 2;
-      canvas.height = canvasH * 2;
-      var ctx = canvas.getContext('2d');
-      ctx.scale(2, 2);
+      var btn = document.getElementById('btnPNG');
+      if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
 
-      tryDrawTiles(ctx, canvasW, canvasH, function(hasTiles) {
-        if (!hasTiles) {
-          ctx.fillStyle = '#e8f5e9';
-          ctx.fillRect(0, 0, canvasW, canvasH);
-        }
+      var restore = prepareMapForExport(function() {
+        var canvasW = 800, canvasH = 600, padding = 30, legendW = 170;
+        var totalW = canvasW + legendW;
+        var canvas = document.createElement('canvas');
+        canvas.width = totalW * 2;
+        canvas.height = canvasH * 2;
+        var ctx = canvas.getContext('2d');
+        ctx.scale(2, 2);
 
-        drawExportContent(ctx, bounds, canvasW, canvasH, padding);
+        tryDrawTiles(ctx, bounds, canvasW, canvasH, padding, function(hasTiles) {
+          if (!hasTiles) {
+            ctx.fillStyle = '#e8f5e9';
+            ctx.fillRect(0, 0, canvasW, canvasH);
+          }
 
-        var link = document.createElement('a');
-        link.download = 'peta-stunting-wasting-sukorejo.png';
-        link.href = canvas.toDataURL('image/png');
-        link.click();
-        log('PNG exported' + (hasTiles ? ' with basemap' : ' without basemap'));
+          drawExportContent(ctx, bounds, canvasW, canvasH, padding);
+          drawExportLegend(ctx, canvasW, 0, legendW, canvasH);
+
+          var link = document.createElement('a');
+          link.download = 'peta-stunting-wasting-sukorejo.png';
+          link.href = canvas.toDataURL('image/png');
+          link.click();
+          log('PNG exported' + (hasTiles ? ' with basemap' : ' without basemap'));
+
+          restore();
+          if (btn) { btn.disabled = false; btn.textContent = 'Download PNG'; }
+        });
       });
     } catch (e) { log('Error exportPNG: ' + e.message); }
   }
@@ -591,20 +880,26 @@
       var bounds = getVillageBounds();
       if (!bounds) { log('No village bounds'); return; }
 
-      var canvasW = 800, canvasH = 600, padding = 40;
+      var btn = document.getElementById('btnPDF');
+      if (btn) { btn.disabled = true; btn.textContent = 'Memproses...'; }
+
+      var restore = prepareMapForExport(function() {
+      var canvasW = 800, canvasH = 600, padding = 30, legendW = 170;
+      var totalW = canvasW + legendW;
       var canvas = document.createElement('canvas');
-      canvas.width = canvasW * 2;
+      canvas.width = totalW * 2;
       canvas.height = canvasH * 2;
       var ctx = canvas.getContext('2d');
       ctx.scale(2, 2);
 
-      tryDrawTiles(ctx, canvasW, canvasH, function(hasTiles) {
+      tryDrawTiles(ctx, bounds, canvasW, canvasH, padding, function(hasTiles) {
         if (!hasTiles) {
           ctx.fillStyle = '#e8f5e9';
           ctx.fillRect(0, 0, canvasW, canvasH);
         }
 
         drawExportContent(ctx, bounds, canvasW, canvasH, padding);
+        drawExportLegend(ctx, canvasW, 0, legendW, canvasH);
 
         var jsPDF = window.jspdf.jsPDF;
         var pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
@@ -619,8 +914,8 @@
         pdf.text('Desa Sukorejo, Kecamatan Sukorejo', pageW / 2, 22, { align: 'center' });
 
         var imgW = pageW - 20;
-        var imgH = (canvasH / canvasW) * imgW;
-        if (imgH > pageH - 60) { imgH = pageH - 60; imgW = (canvasW / canvasH) * imgH; }
+        var imgH = (canvasH / totalW) * imgW;
+        if (imgH > pageH - 60) { imgH = pageH - 60; imgW = (totalW / canvasH) * imgH; }
         pdf.addImage(canvas.toDataURL('image/png'), 'PNG', (pageW - imgW) / 2, 28, imgW, imgH);
 
         var tableY = 28 + imgH + 5;
@@ -649,6 +944,10 @@
         pdf.text('Dicetak: ' + new Date().toLocaleString('id-ID'), 14, pageH - 5);
         pdf.save('peta-stunting-wasting-sukorejo.pdf');
         log('PDF exported' + (hasTiles ? ' with basemap' : ' without basemap'));
+
+        restore();
+        if (btn) { btn.disabled = false; btn.textContent = 'Download PDF'; }
+      });
       });
     } catch (e) { log('Error exportPDF: ' + e.message); }
   }
