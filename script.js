@@ -4,10 +4,10 @@
   var STORAGE_KEY = 'stunting_wasting_data';
 
   var RW_CONFIG = {
-    '1': { dusun: 'Bogelan', rtVar: 'dataRTBogelan', boundaryVar: 'dataBogelan' },
+    '1': { dusun: 'Kemiri', rtVar: 'dataRTKemiri', boundaryVar: 'dataKemiri' },
     '2': { dusun: 'Depok', rtVar: 'dataRTDepok', boundaryVar: 'dataDepok' },
-    '3': { dusun: 'Kebondalem', rtVar: 'dataRTKebondalem', boundaryVar: 'dataKebondalem' },
-    '4': { dusun: 'Kemiri', rtVar: 'dataRTKemiri', boundaryVar: 'dataKemiri' }
+    '3': { dusun: 'Bogelan', rtVar: 'dataRTBogelan', boundaryVar: 'dataBogelan' },
+    '4': { dusun: 'Kebondalem', rtVar: 'dataRTKebondalem', boundaryVar: 'dataKebondalem' }
   };
 
   var COLOR_MAP = [
